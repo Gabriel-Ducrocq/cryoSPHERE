@@ -184,7 +184,7 @@ def parse_yaml(path, gpu_id, analyze=False):
     torch.manual_seed(experiment_settings["seed"])
     folder_path = experiment_settings["folder_path"]
     image_file = os.path.join(folder_path, experiment_settings["image_yaml"])
-    path_results = os.path.join(folder_path, "cryoSPHERE")
+    path_results = os.path.join(folder_path, experiment_settings["name"])
     if not os.path.exists(path_results):
         os.makedirs(path_results, exist_ok=True)
 
@@ -429,8 +429,8 @@ def monitor_training(segmentation, segmenter, tracking_metrics, experiment_setti
             for loss_term, beta in tracking_metrics["betas"].items():
                 wandb.log({f"betas/{loss_term}": beta})
 
-        model_path = os.path.join(experiment_settings["folder_path"], "cryoSPHERE", "ckpt" + str(tracking_metrics["epoch"]) + ".pt" )
-        segmenter_path = os.path.join(experiment_settings["folder_path"], "cryoSPHERE", "seg" + str(tracking_metrics["epoch"]) + ".pt" )
+        model_path = os.path.join(experiment_settings["folder_path"], experiment_settings["name"], "ckpt" + str(tracking_metrics["epoch"]) + ".pt" )
+        segmenter_path = os.path.join(experiment_settings["folder_path"], experiment_settings["name"], "seg" + str(tracking_metrics["epoch"]) + ".pt" )
         torch.save(vae.state_dict(), model_path)
         torch.save(segmenter.state_dict(), segmenter_path)
         information_strings = [f"""Epoch: {tracking_metrics["epoch"]} || Correlation loss: {tracking_metrics["correlation_loss"][0]} || KL prior latent: {tracking_metrics["kl_prior_latent"][0]} 

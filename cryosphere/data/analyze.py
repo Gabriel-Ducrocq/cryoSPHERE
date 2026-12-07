@@ -3,7 +3,7 @@ import os
 from os.path import dirname, join, abspath
 sys.path.insert(0, abspath(join(dirname(__file__), '..')))
 import torch
-from cryosphere.model import utils
+from cryosphere.model import utils, renderer
 import argparse
 import starfile
 import numpy as np
@@ -34,6 +34,8 @@ parser_arg.add_argument("--num_points", type=int, required=False, default= 20, h
 parser_arg.add_argument('--dimensions','--list', nargs='+', type=int, default= [0, 1, 2], help='<Required> PC dimensions along which we compute the trajectories. If not set, use pc 1, 2, 3', required=False)
 parser_arg.add_argument('--generate_structures', action=argparse.BooleanOptionalAction, default= False, help="""If False: run a PCA analysis with PCA traversal. If True,
                             generates the structures corresponding to the latent variables given in z.""")
+parser_arg.add_argument("--predict_images", action=argparse.BooleanOptionalAction, default= False,
+                        help="""If True: predict the images corresponding to the dataset and exits.""")
 
 
 
@@ -133,6 +135,83 @@ def graph_traversal(z_pca, dim, num_points=10):
     traj_pca[:, dim] = np.linspace(start, stop, num_points)
     return traj_pca
 
+def predict_images_wrapper(rank, world_size,  yaml_setting_path, output_path, model_path, segmenter_path, num_workers=4):
+    utils.ddp_setup(rank, world_size)
+    (vae, image_translator, ctf_experiment, grid, gmm_repr, optimizer, dataset, N_epochs, batch_size, experiment_settings, device,
+    scheduler, base_structure, lp_mask2d, mask, amortized, path_results, structural_loss_parameters, segmenter)  = utils.parse_yaml(yaml_setting_path, rank, analyze=True)
+    vae.load_state_dict(torch.load(model_path))
+    vae.eval()
+    segmenter.load_state_dict(torch.load(segmenter_path))
+    segmenter.eval()
+    predict_images(rank, world_size, vae, dataset, batch_size, output_path, segmenter, base_structure, gmm_repr,
+                   ctf_experiment, grid)
+    destroy_process_group()
+
+def predict_images(gpu_id, world_size, vae, dataset, batch_size, output_path, segmenter,  base_structure, gmm_repr,
+                   ctf, grid, num_workers=4):
+    """
+    Sample all the latent variables of the dataset and save them in a .npy file
+    :param vae: object of class VAE corresponding to the model we want to analyze.
+    :param dataset: object of class dataset: data on which to analyze the model
+    :param batch_size: integer, batch size
+    :param output_path: str, path where we want to register the latent variables
+    :param num_workers: integer, number of workers
+    return
+    """
+    vae.to(gpu_id)
+    vae = DDP(vae, device_ids=[gpu_id])
+    data_loader = DataLoader(dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers, drop_last=False,
+                             sampler=DistributedSampler(dataset, shuffle=False, drop_last=False))
+    data_loader.sampler.set_epoch(0)
+    data_loader = tqdm(iter(data_loader))
+    all_predicted_images = []
+    all_indexes = []
+    for batch_num, (indexes, batch_images, batch_poses, batch_poses_translation, _) in enumerate(data_loader):
+        batch_images = batch_images.to(gpu_id)
+        batch_poses = batch_poses.to(gpu_id)
+        batch_poses_translation = batch_poses_translation.to(gpu_id)
+        indexes = indexes.to(gpu_id)
+
+        batch_images = batch_images.flatten(start_dim=-2)
+        latent_variables, latent_mean, latent_std = vae.module.sample_latent(batch_images, indexes)
+        segmentation = segmenter.module.sample_segments(batch_images.shape[0])
+        quaternions_per_domain, translations_per_domain = vae.module.decode(latent_variables)
+        translation_per_residue = utils.compute_translations_per_residue(translations_per_domain, segmentation,
+                                                                               base_structure.coord.shape[0],
+                                                                               batch_size, gpu_id)
+        predicted_structures = utils.deform_structure(gmm_repr.mus, translation_per_residue,
+                                                            quaternions_per_domain, segmentation, gpu_id)
+        posed_predicted_structures = renderer.rotate_structure(predicted_structures, batch_poses)
+        predicted_images = renderer.project(posed_predicted_structures, gmm_repr.sigmas, gmm_repr.amplitudes, grid)
+        batch_predicted_images = renderer.apply_ctf(predicted_images, ctf, indexes) / dataset.f_std
+        batch_predicted_images = batch_predicted_images.contiguous()
+        indexes = indexes.contiguous()
+        if gpu_id == 0:
+            batch_pred_images_list = [torch.zeros_like(batch_predicted_images, device=batch_predicted_images.device).contiguous()
+                                 for _ in range(world_size)]
+            batch_indexes = [torch.zeros_like(indexes, device=batch_images.device).contiguous() for _ in
+                             range(world_size)]
+            gather(batch_predicted_images, batch_pred_images_list)
+            gather(indexes, batch_indexes)
+        else:
+            gather(batch_predicted_images)
+            gather(indexes)
+
+        if gpu_id == 0:
+            all_gpu_indexes = torch.concat(batch_indexes, dim=0)
+            all_gpu_predicted_images = torch.concat(batch_pred_images_list, dim=0)
+            sorted_batch_indexes = torch.argsort(all_gpu_indexes, dim=0)
+            sorted_batch_latent_mean = all_gpu_predicted_images[sorted_batch_indexes]
+            all_predicted_images.append(sorted_batch_latent_mean.detach().cpu().numpy())
+            all_indexes.append(all_gpu_indexes[sorted_batch_indexes].detach().cpu().numpy())
+
+
+    if gpu_id == 0:
+        all_predicted_images = np.concatenate(all_predicted_images, axis=0)
+        predicted_images_path = os.path.join(output_path, "predicted_images.npy")
+        np.save(predicted_images_path,all_predicted_images)
+
+
 def start_sample_latent(rank, world_size,  yaml_setting_path, output_path, model_path, segmenter_path, num_workers=4):
     utils.ddp_setup(rank, world_size)
     (vae, image_translator, ctf_experiment, grid, gmm_repr, optimizer, dataset, N_epochs, batch_size, experiment_settings, device,
@@ -142,6 +221,8 @@ def start_sample_latent(rank, world_size,  yaml_setting_path, output_path, model
     z = sample_latent_variables(rank, world_size, vae, dataset, batch_size, output_path)
     destroy_process_group()
 
+
+
 def sample_latent_variables(gpu_id, world_size, vae, dataset, batch_size, output_path, num_workers=4):
     """
     Sample all the latent variables of the dataset and save them in a .npy file
@@ -150,11 +231,12 @@ def sample_latent_variables(gpu_id, world_size, vae, dataset, batch_size, output
     :param batch_size: integer, batch size
     :param output_path: str, path where we want to register the latent variables
     :param num_workers: integer, number of workers
-    return 
+    return
     """
     vae.to(gpu_id)
     vae = DDP(vae, device_ids=[gpu_id])
-    data_loader = DataLoader(dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers, drop_last=False, sampler=DistributedSampler(dataset, shuffle=False, drop_last=False))
+    data_loader = DataLoader(dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers, drop_last=False,
+                             sampler=DistributedSampler(dataset, shuffle=False, drop_last=False))
     data_loader.sampler.set_epoch(0)
     data_loader = tqdm(iter(data_loader))
     all_latent_variables = []
@@ -343,6 +425,11 @@ def analyze(yaml_setting_path, model_path, segmenter_path, output_path, z, thinn
             os.makedirs(output_path)
 
     world_size = torch.cuda.device_count()
+
+    if predict_images:
+        mp.spawn(predict_images_wrapper, args = (world_size,  yaml_setting_path, output_path, model_path, segmenter_path), nprocs=world_size)
+        return None
+
     if z is None:
         mp.spawn(start_sample_latent, args=(world_size, yaml_setting_path, output_path, model_path, segmenter_path), nprocs=world_size)
         latent_path = os.path.join(output_path, "z.npy")
@@ -370,12 +457,13 @@ def analyze_run():
     path = args.experiment_yaml
     dimensions = args.dimensions
     segmenter_path = args.segmenter
+    predict_images = args.predict_images
     z = None
     if args.z is not None:
         z = np.load(args.z)
         
     generate_structures = args.generate_structures
-    analyze(path, model_path, segmenter_path, output_path, z, dimensions=dimensions, generate_structures=generate_structures, thinning=thinning, num_points=num_points)
+    analyze(path, model_path, segmenter_path, output_path, z, predict_images, dimensions=dimensions, generate_structures=generate_structures, thinning=thinning, num_points=num_points)
 
 
 if __name__ == '__main__':
