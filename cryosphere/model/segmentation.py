@@ -1,7 +1,11 @@
 import torch
 import numpy as np
-from utils import inv_softplus
 
+def inv_softplus(y):
+    """
+    Computes the inverse of the softplus function in a stable manner.
+    """
+    return y + torch.log(-torch.expm1(-y))
 
 def compute_segmentation_prior(N_residues, N_segments, start_residue, device):
     """
@@ -78,43 +82,43 @@ class Segmentation(torch.nn.Module):
 				bound_0 = N_res/N_segments
 				self.segments_means_means[part]= torch.nn.Parameter(data=torch.tensor(np.array([start_res + bound_0/2 + i*bound_0 for i in range(N_segments)]), dtype=torch.float32, device=device)[None, :],
 				                                          requires_grad=True)
-				self.segments_means_stds[part] = inv_softplus(torch.nn.Parameter(data= torch.tensor(np.ones(N_segments)*10.0, dtype=torch.float32, device=device)[None,:],
-				                                        requires_grad=True))
+				self.segments_means_stds[part] = torch.nn.Parameter(data= inv_softplus(torch.tensor(np.ones(N_segments)*10.0), dtype=torch.float32, device=device)[None,:],
+				                                        requires_grad=True)
 
 				self.segments_stds_means[part] = torch.nn.Parameter(data= torch.tensor(np.ones(N_segments)*bound_0, dtype=torch.float32, device=device)[None,:],
 				                                        requires_grad=True)
 
-				self.segments_stds_stds[part] = inv_softplus(torch.nn.Parameter(
-				    data=torch.tensor(np.ones(N_segments) * 10.0, dtype=torch.float32, device=device)[None, :],
-				    requires_grad=True))
+				self.segments_stds_stds[part] = torch.nn.Parameter(
+				    data=inv_softplus(torch.tensor(np.ones(N_segments) * 10.0), dtype=torch.float32, device=device)[None, :],
+				    requires_grad=True)
 
 				self.segments_proportions_means[part] = torch.nn.Parameter(
 				    data=torch.tensor(np.ones(N_segments) * 0, dtype=torch.float32, device=device)[None, :],
 				    requires_grad=True)
 
-				self.segments_proportions_stds[part] = inv_softplus(torch.nn.Parameter(
-				    data=torch.tensor(np.ones(N_segments), dtype=torch.float32, device=device)[None, :],
-				    requires_grad=True))
+				self.segments_proportions_stds[part] = torch.nn.Parameter(
+				    data=inv_softplus(torch.tensor(np.ones(N_segments)), dtype=torch.float32, device=device)[None, :],
+				    requires_grad=True)
 
 			else:
 				#Otherwise take the definitions of the segments
 				self.segments_means_means[part] = torch.nn.Parameter(data = torch.tensor(np.array(part_config["segmentation_start_values"]["means_means"]),
 													dtype=torch.float32, device=device), requires_grad=True)
 
-				self.segments_means_stds[part] = inv_softplus(torch.nn.Parameter(data = torch.tensor(np.array(part_config["segmentation_start_values"]["means_stds"]),
-													dtype=torch.float32, device=device), requires_grad=True))
+				self.segments_means_stds[part] = torch.nn.Parameter(data = inv_softplus(torch.tensor(np.array(part_config["segmentation_start_values"]["means_stds"]),
+													dtype=torch.float32, device=device)), requires_grad=True)
 
 				self.segments_stds_means[part] = torch.nn.Parameter(data = torch.tensor(np.array(part_config["segmentation_start_values"]["stds_means"]), 
 													dtype=torch.float32, device=device), requires_grad=True)
 
-				self.segments_stds_stds[part] = inv_softplus(torch.nn.Parameter(data = torch.tensor(np.array(part_config["segmentation_start_values"]["stds_stds"]),
-													dtype=torch.float32, device=device), requires_grad=True))
+				self.segments_stds_stds[part] = torch.nn.Parameter(data = inv_softplus(torch.tensor(np.array(part_config["segmentation_start_values"]["stds_stds"]),
+													dtype=torch.float32, device=device)), requires_grad=True)
 
 				self.segments_proportions_means[part] = torch.nn.Parameter(data = torch.tensor(np.array(part_config["segmentation_start_values"]["proportions_means"]), 
 													dtype=torch.float32, device=device), requires_grad=True)
 
-				self.segments_proportions_stds[part] = inv_softplus(torch.nn.Parameter(data = torch.tensor(np.array(part_config["segmentation_start_values"]["proportions_stds"]),
-													dtype=torch.float32, device=device), requires_grad=True))
+				self.segments_proportions_stds[part] = torch.nn.Parameter(data = inv_softplus(torch.tensor(np.array(part_config["segmentation_start_values"]["proportions_stds"]),
+													dtype=torch.float32, device=device)), requires_grad=True)
 
 			self.segmentation_prior = {}
 			for part, part_config in segmentation_config.items():

@@ -543,10 +543,3 @@ def deform_structure(atom_positions, translation_per_residue, quaternions, segme
 
     new_atom_positions = transformed_atom_positions + translation_per_residue
     return new_atom_positions
-
-
-def inv_softplus(y):
-    """
-    Computes the inverse of the softplus function in a stable manner.
-    """
-    return y + torch.log(-torch.expm1(-y))

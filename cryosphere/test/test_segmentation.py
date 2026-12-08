@@ -6,8 +6,14 @@ import pytorch3d
 import numpy as np
 sys.path.insert(1, '../model')
 from segmentation import Segmentation
-from utils import compute_translations_per_residue, deform_structure, parse_yaml, inv_softplus
+from utils import compute_translations_per_residue, deform_structure, parse_yaml
 from pytorch3d.transforms import quaternion_to_axis_angle, axis_angle_to_quaternion, quaternion_apply
+
+def inv_softplus(y):
+    """
+    Computes the inverse of the softplus function in a stable manner.
+    """
+    return y + torch.log(-torch.expm1(-y))
 
 def rotate_residues_einops(atom_positions, quaternions, segmentation, device):
     """
