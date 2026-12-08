@@ -82,14 +82,14 @@ class Segmentation(torch.nn.Module):
 				bound_0 = N_res/N_segments
 				self.segments_means_means[part]= torch.nn.Parameter(data=torch.tensor(np.array([start_res + bound_0/2 + i*bound_0 for i in range(N_segments)]), dtype=torch.float32, device=device)[None, :],
 				                                          requires_grad=True)
-				self.segments_means_stds[part] = torch.nn.Parameter(data= inv_softplus(torch.tensor(np.ones(N_segments)*10.0), dtype=torch.float32, device=device)[None,:],
+				self.segments_means_stds[part] = torch.nn.Parameter(data= inv_softplus(torch.tensor(np.ones(N_segments)*10.0, dtype=torch.float32, device=device))[None,:],
 				                                        requires_grad=True)
 
 				self.segments_stds_means[part] = torch.nn.Parameter(data= torch.tensor(np.ones(N_segments)*bound_0, dtype=torch.float32, device=device)[None,:],
 				                                        requires_grad=True)
 
 				self.segments_stds_stds[part] = torch.nn.Parameter(
-				    data=inv_softplus(torch.tensor(np.ones(N_segments) * 10.0), dtype=torch.float32, device=device)[None, :],
+				    data=inv_softplus(torch.tensor(np.ones(N_segments) * 10.0, dtype=torch.float32, device=device))[None, :],
 				    requires_grad=True)
 
 				self.segments_proportions_means[part] = torch.nn.Parameter(
@@ -97,7 +97,7 @@ class Segmentation(torch.nn.Module):
 				    requires_grad=True)
 
 				self.segments_proportions_stds[part] = torch.nn.Parameter(
-				    data=inv_softplus(torch.tensor(np.ones(N_segments)), dtype=torch.float32, device=device)[None, :],
+				    data=inv_softplus(torch.tensor(np.ones(N_segments), dtype=torch.float32, device=device))[None, :],
 				    requires_grad=True)
 
 			else:
@@ -195,7 +195,7 @@ class Segmentation(torch.nn.Module):
 		# widths: smooth and bounded below by a minimum width (here 1 residue)
 		cluster_std = torch.nn.functional.softplus(torch.randn((N_batch, N_segments), device=self.device)
 								 * torch.nn.functional.softplus(self.segments_stds_stds[part]) + self.segments_stds_means[part]) + 1.0
-		#We take the softmax of the proportions to have them positive and summing to one
+		#We take the log softmax of the proportions to have them positive and summing to one
 		log_proportions = torch.log_softmax(cluster_proportions, dim=-1)
 		#We take the log.
 		log_num = -0.5 * (residues[None, :, :] - cluster_means[:, None, :]) ** 2 / cluster_std[:, None, :] ** 2 \
