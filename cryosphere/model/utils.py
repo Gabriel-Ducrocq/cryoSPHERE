@@ -491,7 +491,8 @@ def rotate_residues_einops(atom_positions, quaternions, segmentation, device):
     N_residues = segmentation.shape[1]
     batch_size = quaternions.shape[0]
     N_segments = segmentation.shape[-1]
-    # NOTE: no need to normalize the quaternions, quaternion_to_axis does it already.
+    # NOTE: unitquat_to_rotvec expects a normalized quaternion.
+    quaternions /= quaternions.norm(-1)
     rotation_per_segments_axis_angle = unitquat_to_rotvec(quaternions[:, :, [1, 2, 3, 0]])
     #The below tensor is [N_batch, N_residues, N_segments, 3]
     segmentation_rotation_per_segments_axis_angle = segmentation[:, :, :, None] * rotation_per_segments_axis_angle[:, None, :, :]
