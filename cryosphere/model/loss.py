@@ -293,13 +293,13 @@ def compute_KL_prior_segments(segmenter, segments_prior, variable, epsilon_kl):
     assert variable in ["means", "stds", "proportions"]
     for part in segmenter.segments_means_stds:
         if variable == "means":
-            segments_stds = segmenter.segments_means_stds[part]
+            segments_stds = torch.nn.functional.softplus(segmenter.segments_means_stds[part])
             segments_means = segmenter.segments_means_means[part]
         elif variable == "stds":
-            segments_stds = segmenter.segments_stds_stds[part]
+            segments_stds = torch.nn.functional.softplus(segmenter.segments_stds_stds[part])
             segments_means = segmenter.segments_stds_means[part]
         else:
-            segments_stds = segmenter.segments_proportions_stds[part]
+            segments_stds = torch.nn.functional.softplus(segmenter.segments_proportions_stds[part])
             segments_means = segmenter.segments_proportions_means[part]           
 
         all_kl_losses += torch.sum(-1/2 + torch.log(segments_prior[part][variable]["std"]/segments_stds + eval(epsilon_kl)) \

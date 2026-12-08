@@ -6,7 +6,7 @@ import pytorch3d
 import numpy as np
 sys.path.insert(1, '../model')
 from segmentation import Segmentation
-from utils import compute_translations_per_residue, deform_structure, parse_yaml
+from utils import compute_translations_per_residue, deform_structure, parse_yaml, inv_softplus
 from pytorch3d.transforms import quaternion_to_axis_angle, axis_angle_to_quaternion, quaternion_apply
 
 def rotate_residues_einops(atom_positions, quaternions, segmentation, device):
@@ -126,8 +126,13 @@ class TestSegmentation(unittest.TestCase):
 		segmentation1 = self.segmenter2.sample_segments(self.batch_size)
 		torch.manual_seed(0)
 		residues = torch.tensor(self.residues_indexes, dtype=torch.float32, device="cpu")[:, None]
-		segmentation2 = sample_segmentation(self.batch_size, self.segmentation_config2["part1"]["N_segm"], self.segmenter2.segments_proportions_stds["part1"], self.segmenter2.segments_proportions_means["part1"],
-		   self.segmenter2.segments_means_stds["part1"], self.segmenter2.segments_means_means["part1"], self.segmenter2.segments_stds_stds["part1"], self.segmenter2.segments_stds_means["part1"],
+		segmentation2 = sample_segmentation(self.batch_size, self.segmentation_config2["part1"]["N_segm"],
+											inv_softplus(self.segmenter2.segments_proportions_stds["part1"]),
+											self.segmenter2.segments_proportions_means["part1"],
+		   inv_softplus(self.segmenter2.segments_means_stds["part1"]),
+											self.segmenter2.segments_means_means["part1"],
+											inv_softplus(self.segmenter2.segments_stds_stds["part1"]),
+											self.segmenter2.segments_stds_means["part1"],
 		   residues, 0.05, device="cpu")
 
 		max_error = np.max(torch.abs(segmentation1["part1"]["segmentation"] - segmentation2).detach().cpu().numpy())
