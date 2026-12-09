@@ -406,7 +406,7 @@ def generate_structures(rank, vae, segmenter, base_structure, path_structures, l
         save_structures(predicted_structures, base_structure, batch_num, path_structures, batch_size, indexes)
 
 
-def analyze(yaml_setting_path, model_path, segmenter_path, output_path, z, thinning=1, dimensions=[0, 1, 2], num_points=10, generate_structures=False):
+def analyze(yaml_setting_path, model_path, segmenter_path, output_path, z, predict_images, thinning=1, dimensions=[0, 1, 2], num_points=10, generate_structures=False):
     """
     train a VAE network
     :param yaml_setting_path: str, path the yaml containing all the details of the experiment.
